@@ -1,0 +1,16 @@
+pip install uv
+mkdir speculative-decoding-demo && cd speculative-decoding-demo
+
+uv venv
+.venv\Scripts\activate
+
+uv add fastapi uvicorn anthropic python-dotenv --active
+
+#verify if all dependencies are good
+uv run python -c "import fastapi, uvicorn, anthropic; print('all good')"
+
+pip freeze > backend/requirements.txt
+
+# Make sure you're in the backend/ folder with venv active
+cd backend
+uvicorn main:app --reload

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Speculative Decoding Demo</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <h1>Speculative Decoding Demo</h1>
+  <p class="subtitle">Draft model: claude-haiku-4-5 &nbsp;|&nbsp; Target model: claude-sonnet-4-5</p>
+
+  <div class="card">
+    <label>Prompt</label>
+    <textarea id="prompt">Explain the water cycle in simple terms.</textarea>
+
+    <div class="controls">
+      <div class="control-item">
+        <label>Draft tokens per step (K): <span class="range-val" id="k-val">4</span></label>
+        <input type="range" id="k" min="2" max="8" value="4"
+               oninput="document.getElementById('k-val').textContent=this.value" />
+      </div>
+      <div class="control-item">
+        <label>Acceptance threshold: <span class="range-val" id="t-val">0.5</span></label>
+        <input type="range" id="thresh" min="1" max="9" value="5" step="1"
+               oninput="document.getElementById('t-val').textContent='0.'+this.value" />
+      </div>
+      <div class="control-item">
+        <label>Max steps: <span class="range-val" id="s-val">6</span></label>
+        <input type="range" id="steps" min="2" max="10" value="6"
+               oninput="document.getElementById('s-val').textContent=this.value" />
+      </div>
+    </div>
+
+    <button id="run-btn" onclick="runDemo()">Run</button>
+    <p class="status" id="status"></p>
+    <div class="error" id="error" style="display:none"></div>
+  </div>
+
+  <div id="results" style="display:none">
+    <div class="card">
+      <div class="metrics">
+        <div class="metric"><div class="label">Total tokens</div>
+          <div class="value" id="m-total">0</div></div>
+        <div class="metric"><div class="label">Accepted</div>
+          <div class="value" id="m-acc">0</div></div>
+        <div class="metric"><div class="label">Rejected</div>
+          <div class="value" id="m-rej">0</div></div>
+        <div class="metric"><div class="label">Accept rate</div>
+          <div class="value" id="m-rate">—</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="legend">
+        <span><span class="legend-dot" style="background:#81c784"></span>Accepted</span>
+        <span><span class="legend-dot" style="background:#e57373"></span>Rejected</span>
+        <span><span class="legend-dot" style="background:#ffd54f"></span>Corrected</span>
+      </div>
+      <div id="steps-container"></div>
+    </div>
+
+    <div class="card">
+      <label style="margin-bottom:0.6rem">Final output</label>
+      <div class="output-box" id="output"></div>
+    </div>
+  </div>
+
+  <script>
+    async function runDemo() {
+      const prompt = document.getElementById('prompt').value.trim();
+      if (!prompt) return;
+
+      const k         = parseInt(document.getElementById('k').value);
+      const threshold = parseFloat('0.' + document.getElementById('thresh').value);
+      const max_steps = parseInt(document.getElementById('steps').value);
+
+      document.getElementById('run-btn').disabled = true;
+      document.getElementById('error').style.display = 'none';
+      document.getElementById('results').style.display = 'none';
+      document.getElementById('steps-container').innerHTML = '';
+      document.getElementById('status').textContent = 'Running…';
+
+      try {
+        const resp = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt, k, threshold, max_steps })
+        });
+        if (!resp.ok) throw new Error(await resp.text());
+        const data = await resp.json();
+        renderResults(data);
+      } catch (e) {
+        document.getElementById('error').textContent = e.message;
+        document.getElementById('error').style.display = 'block';
+        document.getElementById('status').textContent = '';
+      }
+      document.getElementById('run-btn').disabled = false;
+    }
+
+    function renderResults(data) {
+      document.getElementById('m-total').textContent = data.total_tokens;
+      document.getElementById('m-acc').textContent   = data.total_accepted;
+      document.getElementById('m-rej').textContent   = data.total_rejected;
+      document.getElementById('m-rate').textContent  = data.accept_rate + '%';
+      document.getElementById('output').textContent  = data.output;
+      document.getElementById('status').textContent  =
+        `Done — ${data.steps.length} steps`;
+
+      const container = document.getElementById('steps-container');
+      data.steps.forEach(step => {
+        const div = document.createElement('div');
+        div.className = 'step';
+        div.innerHTML = `<div class="step-label">Step ${step.step}</div>`;
+
+        const row = document.createElement('div');
+        row.className = 'tokens';
+
+        const badge = document.createElement('span');
+        badge.className = 'badge badge-draft';
+        badge.textContent = 'draft';
+        row.appendChild(badge);
+
+        step.draft.forEach((tok, i) => {
+          const span = document.createElement('span');
+          span.className = 'token';
+          if (i < step.rejected_idx || step.rejected_idx === -1)
+            span.classList.add('accepted');
+          else if (i === step.rejected_idx)
+            span.classList.add('rejected');
+          span.textContent = tok.trim() || '·';
+          row.appendChild(span);
+        });
+
+        if (step.corrected_token) {
+          const arr = document.createElement('span');
+          arr.textContent = ' →';
+          arr.style.color = '#999';
+          row.appendChild(arr);
+
+          const cb = document.createElement('span');
+          cb.className = 'badge badge-correct';
+          cb.textContent = 'corrected';
+          row.appendChild(cb);
+
+          const ct = document.createElement('span');
+          ct.className = 'token corrected';
+          ct.textContent = step.corrected_token.trim() || '·';
+          row.appendChild(ct);
+        }
+
+        div.appendChild(row);
+        container.appendChild(div);
+      });
+
+      document.getElementById('results').style.display = 'block';
+    }
+  </script>
+</body>
+</html>
